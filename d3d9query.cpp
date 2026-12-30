@@ -25,7 +25,7 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DQuery9::Issue(DWORD dwIssueFlag
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DQuery9::GetData(void* pData, DWORD dwSize, DWORD dwGetDataFlags) {
   auto result = m_pD3Dquery->GetData(pData, dwSize, dwGetDataFlags);
-  if (SUCCEEDED(result)) {
+  if (result == S_OK && pData) {
     auto pixelsDrawn = static_cast<DWORD*>(pData);
     *pixelsDrawn = static_cast<DWORD>(*pixelsDrawn / m_device->getOcclusionScale());
   }
