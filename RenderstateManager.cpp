@@ -19,6 +19,18 @@ unsigned int getDOFResolution() {
   unsigned int setting = Settings::get().getDOFOverrideResolution();
   return setting == 0 ? 360 : setting;
 }
+
+// Returns nullptr if the surface does not belong to a texture. That is the case
+// for the multisampled render targets the game uses if its own anti-aliasing is
+// enabled.
+WRL::ComPtr<IDirect3DTexture9> getTexture(IDirect3DSurface9* surface) {
+  WRL::ComPtr<IDirect3DTexture9> texture;
+  HRESULT hr = surface->GetContainer(IID_PPV_ARGS(&texture));
+  if (hr == E_NOINTERFACE)
+    return nullptr;
+  ThrowIfFailed(hr);
+  return texture;
+}
 } // namespace
 
 RSManager::RSManager(IDirect3DDevice9* pDevice) : m_pDevice(pDevice) { onReset(); }
@@ -121,8 +133,7 @@ HRESULT RSManager::redirectSetRenderTarget(DWORD RenderTargetIndex,
       WRL::ComPtr<IDirect3DSurface9> oldRenderTarget;
       ThrowIfFailed(m_pDevice->GetRenderTarget(0, &oldRenderTarget));
       if (oldRenderTarget == mainRT) {
-        WRL::ComPtr<IDirect3DTexture9> tex;
-        ThrowIfFailed(oldRenderTarget->GetContainer(IID_PPV_ARGS(&tex)));
+        auto tex = getTexture(oldRenderTarget.Get());
         // final renderbuffer has to be from texture, just making sure here
         if (tex) {
           // check size just to make even more sure
@@ -130,8 +141,7 @@ HRESULT RSManager::redirectSetRenderTarget(DWORD RenderTargetIndex,
           ThrowIfFailed(oldRenderTarget->GetDesc(&desc));
           if (desc.Width == Settings::get().getRenderWidth() &&
               desc.Height == Settings::get().getRenderHeight()) {
-            WRL::ComPtr<IDirect3DTexture9> zTex;
-            ThrowIfFailed(zSurf->GetContainer(IID_PPV_ARGS(&zTex)));
+            auto zTex = getTexture(zSurf.Get());
             storeRenderState();
             ThrowIfFailed(m_pDevice->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE));
             ThrowIfFailed(m_pDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW));
@@ -148,7 +158,7 @@ HRESULT RSManager::redirectSetRenderTarget(DWORD RenderTargetIndex,
                                                    oldRenderTarget.Get(), nullptr, D3DTEXF_NONE));
             }
             // perform SSAO
-            if (ssao) {
+            if (ssao && zTex) {
               ssao->go(tex.Get(), zTex.Get(), rgbaBuffer1Surf.Get());
               ThrowIfFailed(m_pDevice->StretchRect(rgbaBuffer1Surf.Get(), nullptr,
                                                    oldRenderTarget.Get(), nullptr, D3DTEXF_NONE));
@@ -168,8 +178,7 @@ HRESULT RSManager::redirectSetRenderTarget(DWORD RenderTargetIndex,
       if (dofIndex) {
         doft[dofIndex]++;
         if (dofIndex == 1 && doft[1] == 4) {
-          WRL::ComPtr<IDirect3DTexture9> oldRTtex;
-          ThrowIfFailed(oldRenderTarget->GetContainer(IID_PPV_ARGS(&oldRTtex)));
+          auto oldRTtex = getTexture(oldRenderTarget.Get());
           if (oldRTtex) {
             storeRenderState();
             for (size_t i = 0; i < Settings::get().getDOFBlurAmount(); ++i)
