@@ -2,6 +2,7 @@
 #include <d3d9.h>
 #include <wrl/client.h>
 #include "d3d9int.h"
+#include "StateCache.h"
 
 class RSManager;
 class Ui;
@@ -13,6 +14,7 @@ private:
   Microsoft::WRL::ComPtr<IDirect3D9> m_pD3D9;
   RSManager* m_pRSManager;
   Ui* m_pUi;
+  StateCache m_stateCache;
 
 public:
   // original interface

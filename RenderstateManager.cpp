@@ -295,5 +295,7 @@ void RSManager::frameTimeManagement() {
       renderTime = getElapsedTime() - lastPresentTime;
     }
   }
-  lastPresentTime = getElapsedTime();
+  double presentTime = getElapsedTime();
+  averageFrameTime += (presentTime - lastPresentTime - averageFrameTime) * 0.05;
+  lastPresentTime = presentTime;
 }

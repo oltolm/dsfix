@@ -85,6 +85,18 @@ void Ui::onEndScene() {
     ImGui::End();
   }
 
+  if (Settings::get().getShowFPS()) {
+    ImGui::SetNextWindowPos({io.DisplaySize.x - 10, 10}, ImGuiCond_Always, {1, 0});
+    if (ImGui::Begin("FPS", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                         ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
+                         ImGuiWindowFlags_NoSavedSettings)) {
+      double frameTime = m_pRSManager->getAverageFrameTime();
+      ImGui::Text("%.1f FPS (%.1f ms)", frameTime > 0 ? 1000 / frameTime : 0, frameTime);
+    }
+    ImGui::End();
+  }
+
   if (g_open) {
     showWindow(&g_open);
     // ImGui::ShowDemoWindow(&open);
@@ -346,6 +358,21 @@ void Ui::showWindow(bool* pOpen) {
 
         ImGui::SameLine();
         HelpMarker("FPS limit, only used with unlocked framerate.");
+      }
+
+      {
+        bool showFPS = Settings::get().getShowFPS();
+        if (ImGui::Checkbox("Show FPS", &showFPS))
+          Settings::get().setShowFPS(showFPS);
+      }
+
+      {
+        bool skipRedundantStates = Settings::get().getSkipRedundantStates();
+        if (ImGui::Checkbox("Skip redundant state changes", &skipRedundantStates))
+          Settings::get().setSkipRedundantStates(skipRedundantStates);
+
+        ImGui::SameLine();
+        HelpMarker("Reduces CPU load. Takes effect immediately.");
       }
 
       ImGui::Unindent();

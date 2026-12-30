@@ -13,6 +13,7 @@ private:
   D3DVIEWPORT9 viewport = {};
   Microsoft::WRL::ComPtr<IDirect3DDevice9> m_pDevice;
   double lastPresentTime = 0;
+  double averageFrameTime = 0; // in ms
   std::unique_ptr<SMAA> smaa;
   std::unique_ptr<FXAA> fxaa;
   std::unique_ptr<SSAO> ssao;
@@ -61,6 +62,8 @@ public:
                                   IDirect3DSurface9* pRenderTarget) noexcept;
   HRESULT redirectPresent(CONST RECT* pSourceRect, CONST RECT* pDestRect, HWND hDestWindowOverride,
                           CONST RGNDATA* pDirtyRegion) noexcept;
+
+  double getAverageFrameTime() const { return averageFrameTime; }
 
   float getOcclusionScale() const { return occlusionScale; }
 

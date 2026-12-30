@@ -1,5 +1,6 @@
 #include "d3d9dev.h"
 #include "d3d9query.h"
+#include "d3d9stateblock.h"
 #include "RenderstateManager.h"
 #include "Settings.h"
 #include "ui.h"
@@ -30,7 +31,10 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::SetRenderTarget(DWORD 
   if (RenderTargetIndex != 0)
     return D3D_OK; // rendertargets > 0 are not actually used by the game - this
                    // makes the log shorter
-  return m_pRSManager->redirectSetRenderTarget(RenderTargetIndex, pRenderTarget);
+  HRESULT hr = m_pRSManager->redirectSetRenderTarget(RenderTargetIndex, pRenderTarget);
+  // the RSManager may have run its effects directly on the underlying device
+  m_stateCache.invalidate();
+  return hr;
 }
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::SetVertexShader(IDirect3DVertexShader9* pvShader) {
@@ -102,7 +106,12 @@ ULONG COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::AddRef() { return m_pDev
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::BeginScene() { return m_pDevice->BeginScene(); }
 
-HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::BeginStateBlock() { return m_pDevice->BeginStateBlock(); }
+HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::BeginStateBlock() {
+  HRESULT hr = m_pDevice->BeginStateBlock();
+  if (SUCCEEDED(hr))
+    m_stateCache.setRecording(true);
+  return hr;
+}
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::Clear(DWORD Count, CONST D3DRECT* pRects, DWORD Flags,
                                            D3DCOLOR Color, float Z, DWORD Stencil) {
@@ -185,7 +194,10 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::CreateRenderTarget(UIN
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::CreateStateBlock(D3DSTATEBLOCKTYPE Type,
                                                       IDirect3DStateBlock9** ppSB) {
-  return m_pDevice->CreateStateBlock(Type, ppSB);
+  HRESULT hr = m_pDevice->CreateStateBlock(Type, ppSB);
+  if (SUCCEEDED(hr))
+    *ppSB = new hkIDirect3DStateBlock9(*ppSB, m_stateCache);
+  return hr;
 }
 
 void getDofRes(UINT inW, UINT inH, UINT& outW, UINT& outH) {
@@ -258,7 +270,12 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::DeletePatch(UINT Handl
 }
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::EndStateBlock(IDirect3DStateBlock9** ppSB) {
-  return m_pDevice->EndStateBlock(ppSB);
+  HRESULT hr = m_pDevice->EndStateBlock(ppSB);
+  if (SUCCEEDED(hr)) {
+    m_stateCache.setRecording(false);
+    *ppSB = new hkIDirect3DStateBlock9(*ppSB, m_stateCache);
+  }
+  return hr;
 }
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::EvictManagedResources() {
@@ -474,6 +491,8 @@ ULONG COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::Release() { return m_pDe
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters) {
   HRESULT hRet = m_pDevice->Reset(pPresentationParameters);
+  m_stateCache.setRecording(false);
+  m_stateCache.invalidate();
   if (SUCCEEDED(hRet)) {
     m_pUi->onReset();
     m_pRSManager->onReset();
@@ -590,18 +609,26 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::SetPixelShaderConstant
 }
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::SetRenderState(D3DRENDERSTATETYPE State, DWORD Value) {
-  return m_pDevice->SetRenderState(State, Value);
+  if (!Settings::get().getSkipRedundantStates()) {
+    m_stateCache.invalidate(); // would be stale when turned on again
+    return m_pDevice->SetRenderState(State, Value);
+  }
+  return m_stateCache.setRenderState(m_pDevice.Get(), State, Value);
 }
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::SetSamplerState(DWORD Sampler, D3DSAMPLERSTATETYPE Type,
                                                      DWORD Value) {
   if (Settings::get().getFilteringOverride() == 2) {
     if (Type == D3DSAMP_MAXANISOTROPY)
-      return m_pDevice->SetSamplerState(Sampler, Type, 16);
+      Value = 16;
     if (Type == D3DSAMP_MINFILTER || Type == D3DSAMP_MAGFILTER)
-      return m_pDevice->SetSamplerState(Sampler, Type, D3DTEXF_ANISOTROPIC);
+      Value = D3DTEXF_ANISOTROPIC;
   }
-  return m_pDevice->SetSamplerState(Sampler, Type, Value);
+  if (!Settings::get().getSkipRedundantStates()) {
+    m_stateCache.invalidate(); // would be stale when turned on again
+    return m_pDevice->SetSamplerState(Sampler, Type, Value);
+  }
+  return m_stateCache.setSamplerState(m_pDevice.Get(), Sampler, Type, Value);
 }
 
 bool operator==(const RECT& a, const RECT& b) {

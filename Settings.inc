@@ -17,6 +17,8 @@ SETTING(std::string, SsaoType, "ssaoType", "VSSAO2");
 
 SETTING(bool, UnlockFPS, "unlockFPS", true);
 SETTING(unsigned int, FPSLimit, "FPSlimit", 60);
+SETTING(bool, ShowFPS, "showFPS", false);
+SETTING(bool, SkipRedundantStates, "skipRedundantStates", true);
 
 // Logging Options
 SETTING(unsigned int, LogLevel, "logLevel", 0);
