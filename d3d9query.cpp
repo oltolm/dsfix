@@ -1,18 +1,36 @@
 #include "d3d9query.h"
 
 hkIDirect3DQuery9::hkIDirect3DQuery9(IDirect3DQuery9* pIDirect3DQuery9, hkIDirect3DDevice9* pDevice)
-    : m_pD3Dquery(pIDirect3DQuery9), m_device(pDevice) {}
+    : m_device(pDevice) {
+  m_pD3Dquery.Attach(pIDirect3DQuery9);
+}
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DQuery9::QueryInterface(REFIID riid, void** ppvObj) {
+  if (!ppvObj)
+    return E_POINTER;
+  if (riid == IID_IUnknown || riid == IID_IDirect3DQuery9) {
+    *ppvObj = this;
+    AddRef();
+    return S_OK;
+  }
   return m_pD3Dquery->QueryInterface(riid, ppvObj);
 }
 
-ULONG COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DQuery9::AddRef() { return m_pD3Dquery->AddRef(); }
+ULONG COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DQuery9::AddRef() { return ::InterlockedIncrement(&m_refCount); }
 
-ULONG COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DQuery9::Release() { return m_pD3Dquery->Release(); }
+ULONG COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DQuery9::Release() {
+  ULONG count = ::InterlockedDecrement(&m_refCount);
+  if (count == 0)
+    delete this;
+  return count;
+}
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DQuery9::GetDevice(IDirect3DDevice9** ppDevice) {
-  return m_pD3Dquery->GetDevice(ppDevice);
+  if (!ppDevice)
+    return D3DERR_INVALIDCALL;
+  *ppDevice = m_device;
+  m_device->AddRef();
+  return D3D_OK;
 }
 
 D3DQUERYTYPE COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DQuery9::GetType() { return m_pD3Dquery->GetType(); }

@@ -14,5 +14,6 @@ public:
   void setRSManager(RSManager* p_RSManager);
 
   void onEndScene();
+  void onLostDevice();
   void onReset();
 };

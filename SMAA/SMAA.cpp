@@ -41,23 +41,8 @@
 
 extern HMODULE g_hDll;
 
-#pragma region Useful Macros from DXUT (copy-pasted here as we prefer this to be as self-contained as possible)
-#if defined(DEBUG) || defined(_DEBUG)
-#ifndef V
-#define V(x) { hr = (x); if (FAILED(hr)) { DXTrace(__FILE__, (DWORD)__LINE__, hr, L#x, true); } }
-#endif
-#ifndef V_RETURN
-#define V_RETURN(x) { hr = (x); if (FAILED(hr)) { return DXTrace(__FILE__, (DWORD)__LINE__, hr, L#x, true); } }
-#endif
-#else
-#ifndef V
-#define V(x) { hr = (x); }
-#endif
-#ifndef V_RETURN
-#define V_RETURN(x) { hr = (x); if( FAILED(hr) ) { return hr; } }
-#endif
-#endif
-#pragma endregion
+// Errors are reported to the caller by throwing std::system_error.
+#define V(x) ThrowIfFailed(x)
 
 
 SMAA::SMAA(IDirect3DDevice9 *device, int width, int height, Preset preset, const ExternalStorage &storage)
@@ -67,7 +52,6 @@ SMAA::SMAA(IDirect3DDevice9 *device, int width, int height, Preset preset, const
           cornerRounding(0.25),
           threshold(0.1f),
           width(width), height(height) {
-    HRESULT hr;
 
     // Setup the defines for compiling the effect.
     std::vector<D3DXMACRO> defines;
@@ -164,7 +148,6 @@ void SMAA::go(IDirect3DTexture9 *edges,
               IDirect3DTexture9 *src, 
               IDirect3DSurface9 *dst,
               Input input) {
-    HRESULT hr;
 
     // Setup the layout for our fullscreen quad.
     V(device->SetVertexDeclaration(vertexDeclaration.Get()));
@@ -178,12 +161,10 @@ void SMAA::go(IDirect3DTexture9 *edges,
 
 void SMAA::loadAreaTex() {
     #if SMAA_USE_DDS_PRECOMPUTED_TEXTURES
-    HRESULT hr;
     D3DXIMAGE_INFO info;
     V(D3DXGetImageInfoFromResourceW(g_hDll, L"AreaTexDX9.dds", &info));
     V(D3DXCreateTextureFromResourceExW(device.Get(), g_hDll, L"AreaTexDX9.dds", info.Width, info.Height, 1, 0, D3DFMT_A8L8, D3DPOOL_DEFAULT, D3DX_FILTER_NONE, D3DX_FILTER_NONE, 0, &info, nullptr, &areaTex));
     #else
-    HRESULT hr;
     V(device->CreateTexture(AREATEX_WIDTH, AREATEX_HEIGHT, 1, D3DUSAGE_DYNAMIC, D3DFMT_A8L8, D3DPOOL_DEFAULT, &areaTex, nullptr));
     D3DLOCKED_RECT rect;
     V(areaTex->LockRect(0, &rect, nullptr, D3DLOCK_DISCARD));
@@ -196,12 +177,10 @@ void SMAA::loadAreaTex() {
 
 void SMAA::loadSearchTex() {
     #if SMAA_USE_DDS_PRECOMPUTED_TEXTURES
-    HRESULT hr;
     D3DXIMAGE_INFO info;
     V(D3DXGetImageInfoFromResourceW(g_hDll, L"SearchTex.dds", &info));
     V(D3DXCreateTextureFromResourceExW(device.Get(), g_hDll, L"SearchTex.dds", info.Width, info.Height, 1, 0, D3DFMT_L8, D3DPOOL_DEFAULT, D3DX_FILTER_NONE, D3DX_FILTER_NONE, 0, &info, nullptr, &searchTex));
     #else
-    HRESULT hr;
     V(device->CreateTexture(SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, 1, D3DUSAGE_DYNAMIC, D3DFMT_L8, D3DPOOL_DEFAULT, &searchTex, nullptr));
     D3DLOCKED_RECT rect;
     V(searchTex->LockRect(0, &rect, nullptr, D3DLOCK_DISCARD));
@@ -214,7 +193,6 @@ void SMAA::loadSearchTex() {
 
 void SMAA::edgesDetectionPass(IDirect3DTexture9 *edges, Input input) {
     D3DPERF_BeginEvent(D3DCOLOR_XRGB(0, 0, 0), L"SMAA: 1st pass");
-    HRESULT hr;
 
     // Set the render target and clear both the color and the stencil buffers.
     V(device->SetRenderTarget(0, edgeSurface.Get()));
@@ -258,7 +236,6 @@ void SMAA::edgesDetectionPass(IDirect3DTexture9 *edges, Input input) {
 
 void SMAA::blendingWeightsCalculationPass() {
     D3DPERF_BeginEvent(D3DCOLOR_XRGB(0, 0, 0), L"SMAA: 2nd pass");
-    HRESULT hr;
 
     // Set the render target and clear it.
     V(device->SetRenderTarget(0, blendSurface.Get()));
@@ -284,7 +261,6 @@ void SMAA::blendingWeightsCalculationPass() {
 
 void SMAA::neighborhoodBlendingPass(IDirect3DTexture9 *src, IDirect3DSurface9 *dst) {
     D3DPERF_BeginEvent(D3DCOLOR_XRGB(0, 0, 0), L"SMAA: 3rd pass");
-    HRESULT hr;
 
     // Blah blah blah
     V(device->SetRenderTarget(0, dst));
@@ -306,7 +282,6 @@ void SMAA::neighborhoodBlendingPass(IDirect3DTexture9 *src, IDirect3DSurface9 *d
 
 void SMAA::quad(int width, int height) {
     // Typical aligned fullscreen quad.
-    HRESULT hr;
     D3DXVECTOR2 pixelSize = D3DXVECTOR2(1.0f / float(width), 1.0f / float(height));
     float quad[4][5] = {
         { -1.0f - pixelSize.x,  1.0f + pixelSize.y, 0.5f, 0.0f, 0.0f },

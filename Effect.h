@@ -14,10 +14,8 @@ protected:
   Microsoft::WRL::ComPtr<IDirect3DVertexDeclaration9> vertexDeclaration;
   static const D3DVERTEXELEMENT9 vertexElements[3];
 
-  Effect(IDirect3DDevice9* device) noexcept : device(device) {
-    HRESULT hr;
-    if (FAILED((hr = device->CreateVertexDeclaration(vertexElements, &vertexDeclaration))))
-      spdlog::error(L"{}", DXGetErrorString9W(hr));
+  Effect(IDirect3DDevice9* device) : device(device) {
+    ThrowIfFailed(device->CreateVertexDeclaration(vertexElements, &vertexDeclaration));
   }
 
   virtual ~Effect() = default;

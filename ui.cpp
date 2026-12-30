@@ -64,7 +64,7 @@ void Ui::onEndScene() {
     s_init = true;
   }
 
-  if (GetAsyncKeyState(VK_F1) & 0x01)
+  if ((GetAsyncKeyState(VK_F1) & 0x01) && WindowManager::isGameActive())
     g_open = !g_open;
 
   ImGui_ImplDX9_NewFrame();
@@ -135,12 +135,9 @@ void Ui::showWindow(bool* pOpen) {
         D3DDISPLAYMODE currentMode = {};
         WRL::ComPtr<IDirect3D9> pD3D9;
         m_pDevice->GetDirect3D(&pD3D9);
-        if (FAILED(pD3D9->GetAdapterDisplayMode(adapter, &currentMode))) {
-          ImGui::End();
-          return;
-        }
-
-        UINT modeCount = pD3D9->GetAdapterModeCount(adapter, currentMode.Format);
+        UINT modeCount = 0;
+        if (SUCCEEDED(pD3D9->GetAdapterDisplayMode(adapter, &currentMode)))
+          modeCount = pD3D9->GetAdapterModeCount(adapter, currentMode.Format);
 
         static ImGuiComboFlags flags = 0;
         auto width = Settings::get().getRenderWidth();
@@ -167,7 +164,8 @@ void Ui::showWindow(bool* pOpen) {
         }
         ImGui::SameLine();
         HelpMarker(
-            "Internal rendering resolution of the game. Higher values will decrease performance.");
+            "Internal rendering resolution of the game. Higher values will decrease performance. "
+            "Requires restart.");
       }
 
       ImGui::Unindent();
@@ -267,10 +265,9 @@ void Ui::showWindow(bool* pOpen) {
 
       {
         int dofOverrideResolution = Settings::get().getDOFOverrideResolution();
-        if (ImGui::SliderInt("DoF resolution override", &dofOverrideResolution, 0, 2160)) {
+        if (ImGui::SliderInt("DoF resolution override", &dofOverrideResolution, 0, 2160, "%d",
+                             ImGuiSliderFlags_AlwaysClamp))
           Settings::get().setDOFOverrideResolution(dofOverrideResolution);
-          m_pRSManager->setupDoF();
-        }
 
         ImGui::SameLine();
         ImGui::TextDisabled("(?)");
@@ -283,7 +280,7 @@ void Ui::showWindow(bool* pOpen) {
           ImGui::BulletText("810 = DoF pyramid starts at 1440x810");
           ImGui::BulletText("1080 = DoF pyramid starts at 1920x1080");
           ImGui::BulletText("2160 = DoF pyramid starts at 3840x2160");
-          ImGui::TextWrapped("higher values will decrease performance.");
+          ImGui::TextWrapped("higher values will decrease performance. Requires restart.");
           ImGui::PopTextWrapPos();
           ImGui::EndTooltip();
         }
@@ -296,7 +293,8 @@ void Ui::showWindow(bool* pOpen) {
 
       {
         int dofBlurAmount = Settings::get().getDOFBlurAmount();
-        if (ImGui::SliderInt("DoF additional blur", &dofBlurAmount, 0, 4)) {
+        if (ImGui::SliderInt("DoF additional blur", &dofBlurAmount, 0, 4, "%d",
+                             ImGuiSliderFlags_AlwaysClamp)) {
           Settings::get().setDOFBlurAmount(dofBlurAmount);
           m_pRSManager->setupDoF();
         }
@@ -353,7 +351,8 @@ void Ui::showWindow(bool* pOpen) {
 
       {
         int FPSlimit = Settings::get().getFPSLimit();
-        if (ImGui::SliderInt("FPS limit", &FPSlimit, 30, 60, "%d FPS"))
+        if (ImGui::SliderInt("FPS limit", &FPSlimit, 30, 60, "%d FPS",
+                             ImGuiSliderFlags_AlwaysClamp))
           Settings::get().setFPSLimit(FPSlimit);
 
         ImGui::SameLine();
@@ -406,10 +405,8 @@ void Ui::showWindow(bool* pOpen) {
       HelpMarker("Make sure to select windowed mode in the game settings for this to work!");
 
       bool disableCursor = Settings::get().getDisableCursor();
-      if (ImGui::Checkbox("Disable cursor at startup", &disableCursor)) {
+      if (ImGui::Checkbox("Disable cursor at startup", &disableCursor))
         Settings::get().setDisableCursor(disableCursor);
-        WindowManager::get().toggleCursorCapture();
-      }
 
       bool captureCursor = Settings::get().getCaptureCursor();
       if (ImGui::Checkbox("Capture cursor", &captureCursor)) {
@@ -489,9 +486,14 @@ std::string modeToString(const D3DDISPLAYMODE& mode) {
   return ss.str();
 }
 
+void Ui::onLostDevice() {
+  if (ImGui::GetCurrentContext())
+    ImGui_ImplDX9_InvalidateDeviceObjects();
+}
+
 void Ui::onReset() {
-  ImGui_ImplDX9_InvalidateDeviceObjects();
-  ImGui_ImplDX9_CreateDeviceObjects();
+  if (ImGui::GetCurrentContext())
+    ImGui_ImplDX9_CreateDeviceObjects();
 }
 
 void Ui::setRSManager(RSManager* p_RSManager) { m_pRSManager = p_RSManager; }

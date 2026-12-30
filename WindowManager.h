@@ -9,6 +9,9 @@ public:
 
   WindowManager() {}
 
+  // whether the foreground window belongs to the game
+  static bool isGameActive();
+
   void toggleCursorCapture();
   void toggleCursorVisibility();
   void toggleBorderlessFullscreen();

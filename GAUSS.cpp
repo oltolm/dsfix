@@ -8,29 +8,25 @@ using namespace Microsoft;
 
 extern HMODULE g_hDll;
 
-GAUSS::GAUSS(IDirect3DDevice9* device, int width, int height) noexcept
+GAUSS::GAUSS(IDirect3DDevice9* device, int width, int height)
     : Effect(device), width(width), height(height) {
-  try {
-    spdlog::info("Gauss construct");
-    // Setup pixel size macro
-    std::string pixelSize = fmt::format("float2(1.0 / {}, 1.0 / {})", width, height);
-    // Setup the defines for compiling the effect
-    std::array<D3DXMACRO, 2> defines = {{{"PIXEL_SIZE", pixelSize.c_str()}, {nullptr, nullptr}}};
-    // Load effect from file
-    spdlog::info("Gauss load");
-    WRL::ComPtr<ID3DXBuffer> errors;
-    ThrowIfFailed(::D3DXCreateEffectFromResourceW(device, g_hDll, L"GAUSS.fx", &defines.front(),
-                                                  nullptr, D3DXFX_NOT_CLONEABLE, nullptr, &effect,
-                                                  &errors));
-    // Create buffers
-    ThrowIfFailed(device->CreateTexture(width, height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
-                                        D3DPOOL_DEFAULT, &buffer1Tex, nullptr));
-    ThrowIfFailed(buffer1Tex->GetSurfaceLevel(0, &buffer1Surf));
-    // get handles
-    frameTexHandle = effect->GetParameterByName(nullptr, "frameTex2D");
-  } catch (const std::system_error& err) {
-    spdlog::error(L"GAUSS::GAUSS: error: {}", DXGetErrorString9W(err.code().value()));
-  }
+  spdlog::info("Gauss construct");
+  // Setup pixel size macro
+  std::string pixelSize = fmt::format("float2(1.0 / {}, 1.0 / {})", width, height);
+  // Setup the defines for compiling the effect
+  std::array<D3DXMACRO, 2> defines = {{{"PIXEL_SIZE", pixelSize.c_str()}, {nullptr, nullptr}}};
+  // Load effect from file
+  spdlog::info("Gauss load");
+  WRL::ComPtr<ID3DXBuffer> errors;
+  ThrowIfFailed(::D3DXCreateEffectFromResourceW(device, g_hDll, L"GAUSS.fx", &defines.front(),
+                                                nullptr, D3DXFX_NOT_CLONEABLE, nullptr, &effect,
+                                                &errors));
+  // Create buffers
+  ThrowIfFailed(device->CreateTexture(width, height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
+                                      D3DPOOL_DEFAULT, &buffer1Tex, nullptr));
+  ThrowIfFailed(buffer1Tex->GetSurfaceLevel(0, &buffer1Surf));
+  // get handles
+  frameTexHandle = effect->GetParameterByName(nullptr, "frameTex2D");
 }
 
 void GAUSS::go(IDirect3DTexture9* input, IDirect3DSurface9* dst) noexcept {

@@ -14,7 +14,7 @@ void* GetUserDefaultLangIDHandle;
 
 // en-GB = English, fr = French, it = Italian, de = German, es = Spanish
 // ko = Korean, zh-tw = Chinese, pl = Polish, ru = Russian
-LANGID hkGetUserDefaultLangID() {
+LANGID WINAPI hkGetUserDefaultLangID() {
   const auto& lang = Settings::get().getOverrideLanguage();
   if (lang == "en-GB")
     return MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_UK);

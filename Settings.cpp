@@ -2,6 +2,7 @@
 #include "WindowManager.h"
 #include "util.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <spdlog/spdlog.h>
@@ -31,6 +32,26 @@ void Settings::load() {
 #include "Settings.inc"
 #undef SETTING
   }
+  sanitize();
+  activeRenderWidth = RenderWidth;
+  activeRenderHeight = RenderHeight;
+  activeDOFOverrideResolution = DOFOverrideResolution;
+}
+
+// The .ini file is edited by hand, do not trust the values. Some are used as
+// array indices or divisors.
+void Settings::sanitize() {
+  if (RenderWidth == 0 || RenderHeight == 0) {
+    RenderWidth = 1920;
+    RenderHeight = 1080;
+  }
+  if (DOFOverrideResolution != 0)
+    DOFOverrideResolution = std::max(DOFOverrideResolution, 180u);
+  DOFBlurAmount = std::min(DOFBlurAmount, 4u);
+  SsaoStrength = std::min(SsaoStrength, 3u);
+  AAQuality = std::min(AAQuality, 4u);
+  FPSLimit = std::clamp(FPSLimit, 10u, 1000u);
+  LogLevel = std::min(LogLevel, 6u);
 }
 
 void Settings::save() {

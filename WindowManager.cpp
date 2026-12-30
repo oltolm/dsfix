@@ -3,16 +3,27 @@
 
 WindowManager WindowManager::instance;
 
+bool WindowManager::isGameActive() {
+  DWORD processId = 0;
+  ::GetWindowThreadProcessId(::GetForegroundWindow(), &processId);
+  return processId == ::GetCurrentProcessId();
+}
+
+// called every frame
 void WindowManager::toggleCursorCapture() {
-  if (Settings::get().getCaptureCursor()) {
-    RECT clientrect;
-    HWND hwnd = ::GetActiveWindow();
-    ::GetClientRect(hwnd, &clientrect);
+  static bool s_captured = false;
+  HWND hwnd = ::GetForegroundWindow();
+  RECT clientrect;
+  if (Settings::get().getCaptureCursor() && isGameActive() &&
+      ::GetClientRect(hwnd, &clientrect)) {
     ::ClientToScreen(hwnd, reinterpret_cast<LPPOINT>(&clientrect.left));
     ::ClientToScreen(hwnd, reinterpret_cast<LPPOINT>(&clientrect.right));
     ::ClipCursor(&clientrect);
-  } else {
+    s_captured = true;
+  } else if (s_captured) {
+    // only undo our own capture, other programs may use it too
     ::ClipCursor(nullptr);
+    s_captured = false;
   }
 }
 

@@ -16,8 +16,14 @@ using namespace Microsoft;
 
 namespace {
 unsigned int getDOFResolution() {
-  unsigned int setting = Settings::get().getDOFOverrideResolution();
+  unsigned int setting = Settings::get().getActiveDOFOverrideResolution();
   return setting == 0 ? 360 : setting;
+}
+
+// the original DoF resolution is 512x360, i.e. not 16:9
+unsigned int getDOFWidth() {
+  unsigned int setting = Settings::get().getActiveDOFOverrideResolution();
+  return setting == 0 ? 512 : setting * 16 / 9;
 }
 
 // Returns nullptr if the surface does not belong to a texture. That is the case
@@ -31,29 +37,39 @@ WRL::ComPtr<IDirect3DTexture9> getTexture(IDirect3DSurface9* surface) {
   ThrowIfFailed(hr);
   return texture;
 }
+
+void logError(const wchar_t* what, const std::system_error& err) {
+  spdlog::error(L"{}: {}", what, DXGetErrorString9W(err.code().value()));
+}
 } // namespace
 
 RSManager::RSManager(IDirect3DDevice9* pDevice) : m_pDevice(pDevice) { onReset(); }
 
+// The effects throw if they cannot be created. They are turned off in this case.
+
 void RSManager::setupAA() {
-  unsigned int rw = Settings::get().getRenderWidth();
-  unsigned int rh = Settings::get().getRenderHeight();
+  smaa = nullptr;
+  fxaa = nullptr;
   auto aAQuality = Settings::get().getAAQuality();
-  if (aAQuality != 0) {
-    if (Settings::get().getAAType() == "SMAA") {
+  if (aAQuality == 0)
+    return;
+  unsigned int rw = Settings::get().getActiveRenderWidth();
+  unsigned int rh = Settings::get().getActiveRenderHeight();
+  try {
+    if (Settings::get().getAAType() == "SMAA")
       smaa.reset(new SMAA(m_pDevice.Get(), rw, rh, static_cast<SMAA::Preset>(aAQuality - 1)));
-      fxaa = nullptr;
-    } else {
+    else
       fxaa.reset(new FXAA(m_pDevice.Get(), rw, rh, static_cast<FXAA::Quality>(aAQuality - 1)));
-      smaa = nullptr;
-    }
-  } else {
-    fxaa = nullptr;
-    smaa = nullptr;
+  } catch (const std::system_error& err) {
+    logError(L"could not set up anti-aliasing", err);
   }
 }
 
 void RSManager::setupSSAO() {
+  ssao = nullptr;
+  auto strength = Settings::get().getSsaoStrength();
+  if (strength == 0)
+    return;
   SSAO::Type ssaoType;
   if (Settings::get().getSsaoType() == "VSSAO")
     ssaoType = SSAO::Type::VSSAO;
@@ -61,22 +77,41 @@ void RSManager::setupSSAO() {
     ssaoType = SSAO::Type::VSSAO2;
   else
     ssaoType = SSAO::Type::HBAO;
-  if (Settings::get().getSsaoStrength()) {
-    unsigned int rw = Settings::get().getRenderWidth();
-    unsigned int rh = Settings::get().getRenderHeight();
-    ssao.reset(new SSAO(m_pDevice.Get(), rw, rh, Settings::get().getSsaoStrength() - 1, ssaoType));
-  } else {
-    ssao = nullptr;
+  try {
+    ssao.reset(new SSAO(m_pDevice.Get(), Settings::get().getActiveRenderWidth(),
+                        Settings::get().getActiveRenderHeight(), strength - 1, ssaoType));
+  } catch (const std::system_error& err) {
+    logError(L"could not set up SSAO", err);
   }
 }
 
 void RSManager::setupDoF() {
-  unsigned int dofRes = getDOFResolution();
-  if (Settings::get().getDOFBlurAmount()) {
-    gauss.reset(new GAUSS(m_pDevice.Get(), dofRes * 16 / 9, dofRes));
-  } else {
-    gauss = nullptr;
+  gauss = nullptr;
+  if (Settings::get().getDOFBlurAmount() == 0)
+    return;
+  try {
+    gauss.reset(new GAUSS(m_pDevice.Get(), getDOFWidth(), getDOFResolution()));
+  } catch (const std::system_error& err) {
+    logError(L"could not set up DoF blur", err);
   }
+}
+
+void RSManager::onLostDevice() {
+  smaa = nullptr;
+  fxaa = nullptr;
+  ssao = nullptr;
+  gauss = nullptr;
+  rgbaBuffer1Surf.Reset();
+  rgbaBuffer1Tex.Reset();
+  depthStencilSurf.Reset();
+  zSurf.Reset();
+  mainRT.Reset();
+  prevVDecl.Reset();
+  prevDepthStencilSurf.Reset();
+  prevStateBlock.Reset();
+  nrts = 0;
+  mainRTuses = 0;
+  doft = {};
 }
 
 void RSManager::onReset() {
@@ -86,8 +121,8 @@ void RSManager::onReset() {
   this->setupSSAO();
   this->setupDoF();
   try {
-    unsigned int rw = Settings::get().getRenderWidth();
-    unsigned int rh = Settings::get().getRenderHeight();
+    unsigned int rw = Settings::get().getActiveRenderWidth();
+    unsigned int rh = Settings::get().getActiveRenderHeight();
     ThrowIfFailed(m_pDevice->CreateTexture(rw, rh, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
                                            D3DPOOL_DEFAULT, &rgbaBuffer1Tex, nullptr));
     ThrowIfFailed(rgbaBuffer1Tex->GetSurfaceLevel(0, &rgbaBuffer1Surf));
@@ -113,85 +148,88 @@ HRESULT RSManager::redirectPresent(CONST RECT* pSourceRect, CONST RECT* pDestRec
 HRESULT RSManager::redirectSetRenderTarget(DWORD RenderTargetIndex,
                                            IDirect3DSurface9* pRenderTarget) noexcept {
   try {
-    nrts++;
-    if (nrts == 1) { /*we are switching to the RT that will be the main rendering
-              target for this frame store it for later use*/
-      mainRT = pRenderTarget;
-      if (!haveOcclusionScale) {
-        measureOcclusionScale();
-      }
-    }
-    if (nrts == 11) { /*we are switching to the RT used to store the Z value in
-              the 24 RGB bits (among other things) lets store it for later use*/
-      zSurf = pRenderTarget;
-    }
-    if (mainRT && pRenderTarget == mainRT.Get()) {
-      ++mainRTuses;
-    }
-    // we are switching away from the initial 3D-rendered image, do AA and SSAO
-    if (mainRTuses == 2 && mainRT && zSurf && (ssao || smaa || fxaa)) {
-      WRL::ComPtr<IDirect3DSurface9> oldRenderTarget;
-      ThrowIfFailed(m_pDevice->GetRenderTarget(0, &oldRenderTarget));
-      if (oldRenderTarget == mainRT) {
-        auto tex = getTexture(oldRenderTarget.Get());
-        // final renderbuffer has to be from texture, just making sure here
-        if (tex) {
-          // check size just to make even more sure
-          D3DSURFACE_DESC desc;
-          ThrowIfFailed(oldRenderTarget->GetDesc(&desc));
-          if (desc.Width == Settings::get().getRenderWidth() &&
-              desc.Height == Settings::get().getRenderHeight()) {
-            auto zTex = getTexture(zSurf.Get());
-            storeRenderState();
-            ThrowIfFailed(m_pDevice->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE));
-            ThrowIfFailed(m_pDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW));
-            ThrowIfFailed(m_pDevice->SetRenderState(
-                D3DRS_COLORWRITEENABLE,
-                D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE));
-            // perform AA processing
-            if (smaa || fxaa) {
-              if (smaa)
-                smaa->go(tex.Get(), tex.Get(), rgbaBuffer1Surf.Get(), SMAA::INPUT_COLOR);
-              else
-                fxaa->go(tex.Get(), rgbaBuffer1Surf.Get());
-              ThrowIfFailed(m_pDevice->StretchRect(rgbaBuffer1Surf.Get(), nullptr,
-                                                   oldRenderTarget.Get(), nullptr, D3DTEXF_NONE));
-            }
-            // perform SSAO
-            if (ssao && zTex) {
-              ssao->go(tex.Get(), zTex.Get(), rgbaBuffer1Surf.Get());
-              ThrowIfFailed(m_pDevice->StretchRect(rgbaBuffer1Surf.Get(), nullptr,
-                                                   oldRenderTarget.Get(), nullptr, D3DTEXF_NONE));
-            }
-            restoreRenderState();
-          }
-        }
-      }
-    }
-    // DoF blur stuff
-    if (gauss) {
-      WRL::ComPtr<IDirect3DSurface9> oldRenderTarget;
-      ThrowIfFailed(m_pDevice->GetRenderTarget(0, &oldRenderTarget));
-      D3DSURFACE_DESC desc;
-      ThrowIfFailed(oldRenderTarget->GetDesc(&desc));
-      unsigned int dofIndex = isDof(desc.Width, desc.Height);
-      if (dofIndex) {
-        doft[dofIndex]++;
-        if (dofIndex == 1 && doft[1] == 4) {
-          auto oldRTtex = getTexture(oldRenderTarget.Get());
-          if (oldRTtex) {
-            storeRenderState();
-            for (size_t i = 0; i < Settings::get().getDOFBlurAmount(); ++i)
-              gauss->go(oldRTtex.Get(), oldRenderTarget.Get());
-            restoreRenderState();
-          }
-        }
-      }
-    }
-    return ThrowIfFailed(m_pDevice->SetRenderTarget(RenderTargetIndex, pRenderTarget));
+    beforeSetRenderTarget(pRenderTarget);
   } catch (const std::system_error& err) {
-    spdlog::error(L"{}", DXGetErrorString9W(err.code().value()));
-    return err.code().value();
+    logError(L"SetRenderTarget", err);
+  }
+  // Always forward the call, even if an effect failed. Otherwise the game would
+  // draw into the wrong render target.
+  return m_pDevice->SetRenderTarget(RenderTargetIndex, pRenderTarget);
+}
+
+void RSManager::beforeSetRenderTarget(IDirect3DSurface9* pRenderTarget) {
+  nrts++;
+  if (nrts == 1) { /*we are switching to the RT that will be the main rendering
+            target for this frame store it for later use*/
+    mainRT = pRenderTarget;
+    if (!haveOcclusionScale) {
+      measureOcclusionScale();
+    }
+  }
+  if (nrts == 11) { /*we are switching to the RT used to store the Z value in
+            the 24 RGB bits (among other things) lets store it for later use*/
+    zSurf = pRenderTarget;
+  }
+  if (mainRT && pRenderTarget == mainRT.Get()) {
+    ++mainRTuses;
+  }
+  // we are switching away from the initial 3D-rendered image, do AA and SSAO
+  if (mainRTuses == 2 && mainRT && zSurf && (ssao || smaa || fxaa)) {
+    WRL::ComPtr<IDirect3DSurface9> oldRenderTarget;
+    ThrowIfFailed(m_pDevice->GetRenderTarget(0, &oldRenderTarget));
+    if (oldRenderTarget == mainRT) {
+      auto tex = getTexture(oldRenderTarget.Get());
+      // final renderbuffer has to be from texture, just making sure here
+      if (tex) {
+        // check size just to make even more sure
+        D3DSURFACE_DESC desc;
+        ThrowIfFailed(oldRenderTarget->GetDesc(&desc));
+        if (desc.Width == Settings::get().getActiveRenderWidth() &&
+            desc.Height == Settings::get().getActiveRenderHeight()) {
+          auto zTex = getTexture(zSurf.Get());
+          StateGuard guard(*this);
+          ThrowIfFailed(m_pDevice->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE));
+          ThrowIfFailed(m_pDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW));
+          ThrowIfFailed(m_pDevice->SetRenderState(
+              D3DRS_COLORWRITEENABLE,
+              D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE));
+          // perform AA processing
+          if (smaa || fxaa) {
+            if (smaa)
+              smaa->go(tex.Get(), tex.Get(), rgbaBuffer1Surf.Get(), SMAA::INPUT_COLOR);
+            else
+              fxaa->go(tex.Get(), rgbaBuffer1Surf.Get());
+            ThrowIfFailed(m_pDevice->StretchRect(rgbaBuffer1Surf.Get(), nullptr,
+                                                 oldRenderTarget.Get(), nullptr, D3DTEXF_NONE));
+          }
+          // perform SSAO
+          if (ssao && zTex) {
+            ssao->go(tex.Get(), zTex.Get(), rgbaBuffer1Surf.Get());
+            ThrowIfFailed(m_pDevice->StretchRect(rgbaBuffer1Surf.Get(), nullptr,
+                                                 oldRenderTarget.Get(), nullptr, D3DTEXF_NONE));
+          }
+        }
+      }
+    }
+  }
+  // DoF blur stuff
+  if (gauss) {
+    WRL::ComPtr<IDirect3DSurface9> oldRenderTarget;
+    ThrowIfFailed(m_pDevice->GetRenderTarget(0, &oldRenderTarget));
+    D3DSURFACE_DESC desc;
+    ThrowIfFailed(oldRenderTarget->GetDesc(&desc));
+    unsigned int dofIndex = isDof(desc.Width, desc.Height);
+    if (dofIndex) {
+      doft[dofIndex]++;
+      if (dofIndex == 1 && doft[1] == 4) {
+        auto oldRTtex = getTexture(oldRenderTarget.Get());
+        if (oldRTtex) {
+          StateGuard guard(*this);
+          for (size_t i = 0; i < Settings::get().getDOFBlurAmount(); ++i)
+            gauss->go(oldRTtex.Get(), oldRenderTarget.Get());
+        }
+      }
+    }
   }
 }
 
@@ -245,7 +283,8 @@ void RSManager::measureOcclusionScale() {
       static_cast<DWORD*>(pixelShaderBuffer->GetBufferPointer()), &pixelShader));
   ThrowIfFailed(m_pDevice->SetPixelShader(pixelShader.Get()));
   ThrowIfFailed(m_pDevice->CreateQuery(D3DQUERYTYPE_OCCLUSION, &query));
-  ThrowIfFailed(m_pDevice->BeginScene());
+  // fails if the game has already begun a scene
+  bool sceneBegun = SUCCEEDED(m_pDevice->BeginScene());
   ThrowIfFailed(query->Issue(D3DISSUE_BEGIN));
   ThrowIfFailed(
       m_pDevice->DrawPrimitiveUP(D3DPT_TRIANGLEFAN, 2, vertexData, sizeof(vertexData[0])));
@@ -255,17 +294,26 @@ void RSManager::measureOcclusionScale() {
     ;
   ThrowIfFailed(hr);
   occlusionScale = pixelsVisible == 0 ? 1 : pixelsVisible / 576.0;
-  ThrowIfFailed(m_pDevice->EndScene());
+  if (sceneBegun)
+    ThrowIfFailed(m_pDevice->EndScene());
 }
 
 unsigned int RSManager::isDof(unsigned width, unsigned height) {
-  unsigned int topWidth = getDOFResolution() * 16 / 9;
+  unsigned int topWidth = getDOFWidth();
   unsigned int topHeight = getDOFResolution();
   if (width == topWidth && height == topHeight)
     return 1;
   if (width == topWidth / 2 && height == topHeight / 2)
     return 2;
   return 0;
+}
+
+RSManager::StateGuard::~StateGuard() {
+  try {
+    manager.restoreRenderState();
+  } catch (const std::system_error& err) {
+    logError(L"could not restore the render state", err);
+  }
 }
 
 void RSManager::storeRenderState() {
@@ -283,6 +331,9 @@ void RSManager::restoreRenderState() {
   ThrowIfFailed(
       m_pDevice->SetDepthStencilSurface(prevDepthStencilSurf.Get())); // also restore nullptr!
   ThrowIfFailed(prevStateBlock->Apply());
+  // do not keep surfaces of the game alive, this would make Reset fail
+  prevVDecl.Reset();
+  prevDepthStencilSurf.Reset();
 }
 
 void RSManager::frameTimeManagement() {

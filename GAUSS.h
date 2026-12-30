@@ -4,7 +4,7 @@
 
 class GAUSS : public Effect {
 public:
-  GAUSS(IDirect3DDevice9* device, int width, int height) noexcept;
+  GAUSS(IDirect3DDevice9* device, int width, int height);
   virtual ~GAUSS() = default;
   void go(IDirect3DTexture9* input, IDirect3DSurface9* dst) noexcept;
 

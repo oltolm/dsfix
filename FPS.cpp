@@ -120,7 +120,11 @@ void applyFPSPatch() {
   ADDR_PRESINT += ADDR_PRESINT == 0 ? 0 : PRESINT_OFFSET;
   spdlog::info("found presentation interval address at {:p}", (void*)ADDR_PRESINT);
   PBYTE callAddress = GetMemoryAddressFromPattern(GETCMD_PATTERN);
-  callAddress += callAddress == 0 ? 0 : GETCMD_OFFSET;
+  if (ADDR_TS == nullptr || ADDR_PRESINT == nullptr || callAddress == nullptr) {
+    spdlog::error("FPS unlock failed: unknown version of the game");
+    return;
+  }
+  callAddress += GETCMD_OFFSET;
   hde32s hs = {};
   hde32_disasm(callAddress, &hs);
   ADDR_GETCMD = callAddress + hs.len + hs.imm.imm32;

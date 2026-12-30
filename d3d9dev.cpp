@@ -141,7 +141,7 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::CreateDepthStencilSurf
     DWORD MultisampleQuality, BOOL Discard, IDirect3DSurface9** ppSurface, HANDLE* pSharedHandle) {
   if (Width == 1024 && Height == 720) {
     return m_pDevice->CreateDepthStencilSurface(
-        Settings::get().getRenderWidth(), Settings::get().getRenderHeight(), Format, MultiSample,
+        Settings::get().getActiveRenderWidth(), Settings::get().getActiveRenderHeight(), Format, MultiSample,
         MultisampleQuality, Discard, ppSurface, pSharedHandle);
   }
   return m_pDevice->CreateDepthStencilSurface(
@@ -170,11 +170,9 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::CreatePixelShader(CONS
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::CreateQuery(D3DQUERYTYPE Type, IDirect3DQuery9** ppQuery) {
   auto result = m_pDevice->CreateQuery(Type, ppQuery);
-  if (Type == D3DQUERYTYPE_OCCLUSION && result == D3D_OK) {
+  // ppQuery is null if the game only checks whether the type is supported
+  if (Type == D3DQUERYTYPE_OCCLUSION && result == D3D_OK && ppQuery)
     *ppQuery = new hkIDirect3DQuery9(*ppQuery, this);
-    // These instances will leak, but there are only a set number of them
-    // created
-  }
   return result;
 }
 
@@ -184,8 +182,8 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::CreateRenderTarget(UIN
                                                         IDirect3DSurface9** ppSurface,
                                                         HANDLE* pSharedHandle) {
   if (Width == 1024 && Height == 720) {
-    return m_pDevice->CreateRenderTarget(Settings::get().getRenderWidth(),
-                                         Settings::get().getRenderHeight(), Format, MultiSample,
+    return m_pDevice->CreateRenderTarget(Settings::get().getActiveRenderWidth(),
+                                         Settings::get().getActiveRenderHeight(), Format, MultiSample,
                                          MultisampleQuality, Lockable, ppSurface, pSharedHandle);
   }
   return m_pDevice->CreateRenderTarget(Width, Height, Format, MultiSample, MultisampleQuality,
@@ -196,18 +194,18 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::CreateStateBlock(D3DST
                                                       IDirect3DStateBlock9** ppSB) {
   HRESULT hr = m_pDevice->CreateStateBlock(Type, ppSB);
   if (SUCCEEDED(hr))
-    *ppSB = new hkIDirect3DStateBlock9(*ppSB, m_stateCache);
+    *ppSB = new hkIDirect3DStateBlock9(*ppSB, this, m_stateCache);
   return hr;
 }
 
 void getDofRes(UINT inW, UINT inH, UINT& outW, UINT& outH) {
-  if (Settings::get().getDOFOverrideResolution() == 0) {
+  if (Settings::get().getActiveDOFOverrideResolution() == 0) {
     outW = inW;
     outH = inH;
     return;
   } else {
-    UINT topWidth = Settings::get().getDOFOverrideResolution() * 16 / 9,
-         topHeight = Settings::get().getDOFOverrideResolution();
+    UINT topWidth = Settings::get().getActiveDOFOverrideResolution() * 16 / 9,
+         topHeight = Settings::get().getActiveDOFOverrideResolution();
     outW = topWidth / (360 / inH);
     outH = topHeight / (360 / inH);
   }
@@ -218,8 +216,8 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::CreateTexture(UINT Wid
                                                    IDirect3DTexture9** ppTexture,
                                                    HANDLE* pSharedHandle) {
   if (Width == 1024 && Height == 720) {
-    return m_pDevice->CreateTexture(Settings::get().getRenderWidth(),
-                                    Settings::get().getRenderHeight(), Levels, Usage, Format, Pool,
+    return m_pDevice->CreateTexture(Settings::get().getActiveRenderWidth(),
+                                    Settings::get().getActiveRenderHeight(), Levels, Usage, Format, Pool,
                                     ppTexture, pSharedHandle);
   }
   if ((Width == 512 && Height == 360) || (Width == 256 && Height == 180)) {
@@ -228,9 +226,9 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::CreateTexture(UINT Wid
     return m_pDevice->CreateTexture(w, h, Levels, Usage, Format, Pool, ppTexture, pSharedHandle);
   }
   if (Width == 1280 && Height == 720) {
-    auto width = Settings::get().getPresentWidth() == 0 ? Settings::get().getRenderWidth()
+    auto width = Settings::get().getPresentWidth() == 0 ? Settings::get().getActiveRenderWidth()
                                                         : Settings::get().getPresentWidth();
-    auto height = Settings::get().getPresentHeight() == 0 ? Settings::get().getRenderHeight()
+    auto height = Settings::get().getPresentHeight() == 0 ? Settings::get().getActiveRenderHeight()
                                                           : Settings::get().getPresentHeight();
     return m_pDevice->CreateTexture(width, height, Levels, Usage, Format, Pool, ppTexture,
                                     pSharedHandle);
@@ -271,10 +269,9 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::DeletePatch(UINT Handl
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::EndStateBlock(IDirect3DStateBlock9** ppSB) {
   HRESULT hr = m_pDevice->EndStateBlock(ppSB);
-  if (SUCCEEDED(hr)) {
-    m_stateCache.setRecording(false);
-    *ppSB = new hkIDirect3DStateBlock9(*ppSB, m_stateCache);
-  }
+  m_stateCache.setRecording(false);
+  if (SUCCEEDED(hr))
+    *ppSB = new hkIDirect3DStateBlock9(*ppSB, this, m_stateCache);
   return hr;
 }
 
@@ -490,6 +487,9 @@ HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::ProcessVertices(UINT S
 ULONG COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::Release() { return m_pDevice->Release(); }
 
 HRESULT COM_DECLSPEC_NOTHROW APIENTRY hkIDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters) {
+  // Reset fails if any resource in D3DPOOL_DEFAULT still exists
+  m_pUi->onLostDevice();
+  m_pRSManager->onLostDevice();
   HRESULT hRet = m_pDevice->Reset(pPresentationParameters);
   m_stateCache.setRecording(false);
   m_stateCache.invalidate();

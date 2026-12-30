@@ -13,10 +13,12 @@ interface hkIDirect3DQuery9 : public IDirect3DQuery9 {
   STDMETHOD(Issue)(THIS_ DWORD dwIssueFlags);
   STDMETHOD(GetData)(THIS_ void* pData, DWORD dwSize, DWORD dwGetDataFlags);
 
+  // takes ownership of the reference to pIDirect3DQuery9
   hkIDirect3DQuery9(IDirect3DQuery9* pIDirect3DQuery9, hkIDirect3DDevice9* device);
   virtual ~hkIDirect3DQuery9() = default;
 
 private:
   Microsoft::WRL::ComPtr<IDirect3DQuery9> m_pD3Dquery;
-  Microsoft::WRL::ComPtr<hkIDirect3DDevice9> m_device;
+  hkIDirect3DDevice9* m_device; // outlives its queries
+  LONG m_refCount = 1;
 };

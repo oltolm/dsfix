@@ -12,8 +12,8 @@ private:
   // callback interface
   Microsoft::WRL::ComPtr<IDirect3DDevice9> m_pDevice;
   Microsoft::WRL::ComPtr<IDirect3D9> m_pD3D9;
-  RSManager* m_pRSManager;
-  Ui* m_pUi;
+  RSManager* m_pRSManager = nullptr;
+  Ui* m_pUi = nullptr;
   StateCache m_stateCache;
 
 public:

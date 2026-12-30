@@ -39,7 +39,20 @@ private:
   float occlusionScale = 1;
   unsigned int isDof(unsigned int width, unsigned int height);
   void measureOcclusionScale();
+  void beforeSetRenderTarget(IDirect3DSurface9* pRenderTarget);
   void frameTimeManagement();
+
+  void storeRenderState();
+  void restoreRenderState();
+
+  // stores the render state and restores it at the end of the scope
+  struct StateGuard {
+    RSManager& manager;
+    explicit StateGuard(RSManager& manager) : manager(manager) { manager.storeRenderState(); }
+    ~StateGuard();
+    StateGuard(const StateGuard&) = delete;
+    StateGuard& operator=(const StateGuard&) = delete;
+  };
 
 public:
   ~RSManager() = default;
@@ -48,6 +61,7 @@ public:
   void setupAA();
   void setupSSAO();
   void setupDoF();
+  void onLostDevice();
   void onReset();
 
   void setViewport(const D3DVIEWPORT9& vp) { viewport = vp; }
@@ -66,8 +80,4 @@ public:
   double getAverageFrameTime() const { return averageFrameTime; }
 
   float getOcclusionScale() const { return occlusionScale; }
-
-  // Render state store/restore
-  void storeRenderState();
-  void restoreRenderState();
 };
