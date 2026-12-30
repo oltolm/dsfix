@@ -15,3 +15,5 @@ along with this program.  If not, see http://www.gnu.org/licenses/ */
 #pragma once
 
 void onD3DCreateDevice();
+// blocks until the settings are loaded and the hooks are installed
+void waitForInitialization();

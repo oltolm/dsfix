@@ -1,5 +1,6 @@
 #include <MinHook.h>
 #include "dinput.h"
+#include "main.h"
 #include <cstring>
 
 extern bool g_open;
@@ -10,6 +11,8 @@ extern "C" {
 HRESULT WINAPI DirectInput8Create(HINSTANCE hinst, DWORD dwVersion, REFIID riidltf, LPVOID* ppvOut,
                                   LPUNKNOWN punkOuter) {
 
+  // the initialization runs in its own thread
+  waitForInitialization();
   HRESULT res = oDirectInput8Create(hinst, dwVersion, riidltf, ppvOut, punkOuter);
   if (FAILED(res))
     return res;

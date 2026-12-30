@@ -1,8 +1,12 @@
 #include <winver.h>
+#include "version.h"
+
+// this file is encoded in UTF-8
+#pragma code_page(65001)
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 2,6,0,0
-PRODUCTVERSION 2,6,0,0
+FILEVERSION DSFIX_FILE_VERSION
+PRODUCTVERSION DSFIX_FILE_VERSION
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEFLAGS 0x0
 FILEOS VOS__WINDOWS32
@@ -15,12 +19,12 @@ FILESUBTYPE VFT2_UNKNOWN
 		{
 			VALUE "CompanyName", "Peter ""Durante"" Thoman"
 			VALUE "FileDescription", "DSfix - Interceptor DLL for the improvement of Dark Souls PC"
-			VALUE "FileVersion", "2.6.0.0"
+			VALUE "FileVersion", DSFIX_FILE_VERSION_STRING
 			VALUE "InternalName", "dinput8"
 			VALUE "LegalCopyright", "© Copyright 2019. Peter ""Durante"" Thoman."
 			VALUE "OriginalFilename", "dinput8.dll"
 			VALUE "ProductName", "DSfix"
-			VALUE "ProductVersion", "2.6.0.0"
+			VALUE "ProductVersion", DSFIX_FILE_VERSION_STRING
 		}
 	}
 

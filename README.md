@@ -21,11 +21,27 @@ Additionally, if you start working on some feature, I'd appreciate if you contac
 
 \- Peter
 
-## Requirements
-- Visual C++
-- The DirectX SDK
-- Microsoft Detours (Express) 3
-- DSfix must be compiled in the Release/Win32 config to work with the game
+## Building
+
+DSfix has to be a 32-bit DLL. It is built with the MINGW32 GCC from [MSYS2](https://www.msys2.org/).
+MSYS2 does not provide a 32-bit CMake anymore, the one from UCRT64 works too:
+
+```sh
+pacman -S git mingw-w64-i686-gcc mingw-w64-i686-ninja mingw-w64-ucrt-x86_64-cmake
+```
+
+In the MINGW32 shell:
+
+```sh
+/ucrt64/bin/cmake --preset gcc
+/ucrt64/bin/cmake --build out/build/gcc
+/ucrt64/bin/cpack --config out/build/gcc/CPackConfig.cmake
+```
+
+## Releasing
+
+Set the version in `CMakeLists.txt`, commit, and push a tag with the same version, e.g. `v2.6.5`.
+GitHub Actions builds the package and creates the release.
 
 ## File Overview
 - The "DATA" folder contains the files for distribution, including .inis, effects & textures

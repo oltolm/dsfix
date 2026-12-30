@@ -12,6 +12,7 @@
 #include "d3d9dev.h"
 
 #include <filesystem>
+#include <memory>
 #include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/spdlog.h>
 #include <windows.h>
@@ -19,6 +20,20 @@
 namespace fs = std::filesystem;
 
 HMODULE g_hDll;
+static HANDLE s_initialized;
+
+void waitForInitialization() { ::WaitForSingleObject(s_initialized, INFINITE); }
+
+static void setupLogger() {
+  std::shared_ptr<spdlog::logger> logger;
+  try {
+    logger = spdlog::basic_logger_mt("dsfix", GetModuleDirectoryPath() / L"dsfix.log", true);
+  } catch (const spdlog::spdlog_ex&) {
+    // the directory of the game may be write protected
+    logger = std::make_shared<spdlog::logger>("dsfix");
+  }
+  spdlog::set_default_logger(logger);
+}
 
 void loadOriginalDinput8dll() {
   fs::path dinput8Filename = GetSystemDirectoryPath() / L"dinput8.dll";
@@ -32,15 +47,14 @@ void loadOriginalDinput8dll() {
 }
 
 void onDllProcessAttach() {
-  auto logger = spdlog::basic_logger_st("dsfix", GetModuleDirectoryPath() / L"dsfix.log", true);
-  spdlog::set_default_logger(logger);
+  setupLogger();
   spdlog::set_level(spdlog::level::debug);
   Settings::get().load();
   Settings::get().report();
   loadOriginalDinput8dll();
   startDetour();
   spdlog::set_level(static_cast<spdlog::level::level_enum>(Settings::get().getLogLevel()));
-  spdlog::info("===== start DSfix {} = fn: {}", DXVK_VERSION, GetModuleFileNamePath(nullptr).string());
+  spdlog::info("===== start DSfix {} = fn: {}", DSFIX_VERSION, GetModuleFileNamePath(nullptr).string());
   if (Settings::get().getSkipIntro())
     ApplyDS1Patches();
 }
@@ -72,6 +86,7 @@ void onD3DCreateDevice() {
 
 DWORD WINAPI ThreadProc(LPVOID lpThreadParameter) {
   onDllProcessAttach();
+  ::SetEvent(s_initialized);
   return ERROR_SUCCESS;
 }
 
@@ -79,10 +94,13 @@ BOOL WINAPI DllMain(HMODULE hDll, DWORD dwReason, PVOID pvReserved) {
   if (dwReason == DLL_PROCESS_ATTACH) {
     g_hDll = hDll;
     ::DisableThreadLibraryCalls(hDll);
-    ::CreateThread(nullptr, 0, ThreadProc, nullptr, 0, nullptr);
-    return TRUE;
+    s_initialized = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE thread = ::CreateThread(nullptr, 0, ThreadProc, nullptr, 0, nullptr);
+    if (!s_initialized || !thread)
+      return FALSE;
+    ::CloseHandle(thread);
   } else if (dwReason == DLL_PROCESS_DETACH) {
     // onDllProcessDetach();
   }
-  return FALSE;
+  return TRUE;
 }

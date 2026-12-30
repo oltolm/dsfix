@@ -1,0 +1,76 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: true
+          # there is no 32-bit CMake in MSYS2 anymore
+          install: >-
+            git
+            mingw-w64-i686-gcc
+            mingw-w64-i686-ninja
+            mingw-w64-ucrt-x86_64-cmake
+
+      - name: Configure
+        run: |
+          git config --global --add safe.directory '*'
+          /ucrt64/bin/cmake --preset gcc
+
+      - name: Check that the tag matches the project version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' out/build/gcc/CMakeCache.txt)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version in CMakeLists.txt"
+            exit 1
+          fi
+
+      - name: Build
+        run: /ucrt64/bin/cmake --build out/build/gcc
+
+      - name: Check that the DLL is 32-bit
+        run: objdump -f out/build/gcc/dinput8.dll | grep pei-i386
+
+      - name: Package
+        run: /ucrt64/bin/cpack --config out/build/gcc/CPackConfig.cmake -B out/package
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dsfix
+          path: out/package/*.zip
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dsfix
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" *.zip --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

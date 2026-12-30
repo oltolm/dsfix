@@ -10,12 +10,12 @@ if(NOT MSVC)
 
   if(CCACHE)
     message(STATUS "found ccache: ${CCACHE}")
-    set(CMAKE_CXX_COMPILER_LAUNCHER ccache)
+    set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE}")
   endif()
 endif()
 
 execute_process(
-  COMMAND git describe --always
+  COMMAND git rev-parse --short HEAD
   OUTPUT_VARIABLE VCS_TAG
   OUTPUT_STRIP_TRAILING_WHITESPACE
   WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
@@ -24,6 +24,7 @@ execute_process(
 configure_file("version.h.in" "${PROJECT_BINARY_DIR}/version.h")
 
 set(CPACK_GENERATOR ZIP)
+set(CPACK_STRIP_FILES ON)
 set(CPACK_PACKAGE_VERSION "${CMAKE_PROJECT_VERSION}-${VCS_TAG}")
 
 include(CPack)
@@ -88,7 +89,8 @@ if(NOT MSVC)
   target_compile_options(
     dsfix
     PRIVATE -msse2
-    -msse
+    # D3D9 switches the x87 FPU to single precision, which is not enough for timers
+    -mfpmath=sse
     -Wall
     # -Werror
     # -Wno-array-bounds
