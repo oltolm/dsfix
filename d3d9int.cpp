@@ -10,7 +10,10 @@ using namespace Microsoft;
 
 struct hkIDirect3DDevice9;
 
-WRL::ComPtr<hkIDirect3DDevice9> g_pDevice;
+// Deliberately not a ComPtr: a static destructor would call Release() from
+// DLL_PROCESS_DETACH, when d3d9.dll (or a wrapper such as apitrace) may already
+// have been shut down.
+hkIDirect3DDevice9* g_pDevice = nullptr;
 
 HRESULT APIENTRY hkIDirect3D9::QueryInterface(REFIID riid, void** ppvObj) {
   return m_pD3D9->QueryInterface(riid, ppvObj);
@@ -65,7 +68,7 @@ HRESULT APIENTRY hkIDirect3D9::CreateDevice(UINT Adapter, D3DDEVTYPE DeviceType,
                                        pPresentationParameters, ppReturnedDeviceInterface);
   if (SUCCEEDED(hRet)) {
     g_pDevice = new hkIDirect3DDevice9(*ppReturnedDeviceInterface, this);
-    *ppReturnedDeviceInterface = g_pDevice.Get();
+    *ppReturnedDeviceInterface = g_pDevice;
     onD3DCreateDevice();
   }
   return hRet;

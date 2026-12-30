@@ -60,7 +60,7 @@ void onD3DCreateDevice() {
 
   RSManager* pRSManager = new RSManager(g_pDevice->getDevice());
   g_pDevice->setRSManager(pRSManager);
-  Ui* pUi = new Ui(g_pDevice.Get(), pRSManager);
+  Ui* pUi = new Ui(g_pDevice, pRSManager);
   g_pDevice->setUi(pUi);
 
   initFPSTimer();
